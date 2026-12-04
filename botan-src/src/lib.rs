@@ -116,13 +116,21 @@ fn configure(build_dir: &str) {
 }
 
 fn make(build_dir: &str) {
-    // On Windows the Botan Makefile is generated for the MSVC toolchain, whose
-    // standard build tool is `nmake` (ships with Visual Studio and is on PATH
-    // inside a VS developer environment). GNU make is frequently absent from
-    // Windows build images, so use nmake there. nmake does not support GNU
-    // Make's jobserver or parallel target execution, so CARGO_MAKEFLAGS is not
-    // forwarded on Windows.
-    #[cfg(target_os = "windows")]
+    // The Makefile flavor Botan's configure emits follows the compiler
+    // toolchain, and so does the build tool that can consume it. MSVC
+    // (`target_env = "msvc"`) gets an nmake-style Makefile, and `nmake`
+    // ships with Visual Studio (on PATH inside a VS developer
+    // environment); GNU make is frequently absent from Windows build
+    // images, so use nmake there. nmake does not support GNU Make's
+    // jobserver or parallel target execution, so CARGO_MAKEFLAGS is not
+    // forwarded on MSVC.
+    //
+    // mingw/MSYS2 (`target_env = "gnu"`, e.g. UCRT64) gets a GNU Makefile
+    // instead, and there `make` is what exists — nmake is absent. Gate the
+    // selection on target_env, not target_os: a cfg on target_os alone
+    // breaks every windows-gnu consumer (rnp-rs's vendored build among
+    // them).
+    #[cfg(all(target_os = "windows", target_env = "msvc"))]
     let mut cmd = {
         let mut cmd = Command::new("nmake");
         cmd.arg("/NOLOGO")
@@ -132,7 +140,7 @@ fn make(build_dir: &str) {
         cmd
     };
 
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(not(all(target_os = "windows", target_env = "msvc")))]
     let mut cmd = {
         let mut cmd = Command::new("make");
         // Set MAKEFLAGS to the content of CARGO_MAKEFLAGS to give jobserver
