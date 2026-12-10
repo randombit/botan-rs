@@ -116,24 +116,24 @@ fn configure(build_dir: &str) {
 }
 
 fn make(build_dir: &str) {
-    // On Windows the Botan Makefile is generated for the MSVC toolchain, whose
-    // standard build tool is `nmake` (ships with Visual Studio and is on PATH
-    // inside a VS developer environment). GNU make is frequently absent from
-    // Windows build images, so use nmake there. nmake does not support GNU
-    // Make's jobserver or parallel target execution, so CARGO_MAKEFLAGS is not
-    // forwarded on Windows.
-    #[cfg(target_os = "windows")]
-    let mut cmd = {
+    // The make tool follows the TARGET's toolchain, not the host OS (a build
+    // script compiles for the host — `cfg!(windows)` cannot see a `-gnu`
+    // target). MSVC targets: `nmake` (ships with Visual Studio; the Botan
+    // Makefile is generated for the MSVC toolchain, and nmake does not
+    // support GNU Make's jobserver, so CARGO_MAKEFLAGS is not forwarded).
+    // Everything else — including `-gnu` targets on a Windows host, where
+    // configure generates a GNU-flavored Makefile nmake cannot parse and
+    // MSYS2's GNU make is the only driver (its absence broke every
+    // windows-gnu consumer, randombit/botan-rs#219) — GNU make.
+    let msvc_target = env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc");
+    let mut cmd = if msvc_target {
         let mut cmd = Command::new("nmake");
         cmd.arg("/NOLOGO")
             .arg("/F")
             .arg(format!("{build_dir}/Makefile"))
             .arg("libs");
         cmd
-    };
-
-    #[cfg(not(target_os = "windows"))]
-    let mut cmd = {
+    } else {
         let mut cmd = Command::new("make");
         // Set MAKEFLAGS to the content of CARGO_MAKEFLAGS to give jobserver
         // (parallel builds) support to the spawned sub-make.
